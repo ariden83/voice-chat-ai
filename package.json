@@ -1,0 +1,19 @@
+{
+  "name": "oral",
+  "version": "0.1.0",
+  "description": "Conversation vocale bidirectionnelle avec OpenAI Realtime API",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test tests/"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2"
+  },
+  "license": "UNLICENSED"
+}
