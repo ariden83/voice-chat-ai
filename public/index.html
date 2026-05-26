@@ -2,9 +2,29 @@
 <html lang="fr">
   <head>
     <meta charset="utf-8">
-    <title>Oral</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Oral — Voice AI</title>
+    <link rel="stylesheet" href="/style.css">
   </head>
   <body>
-    <p>Bootstrap OK</p>
+    <main>
+      <h1>Oral — Voice AI</h1>
+
+      <button id="toggle" type="button">Start conversation</button>
+
+      <div id="status" data-state="idle">
+        <span class="dot"></span>
+        <span class="label">Idle</span>
+      </div>
+
+      <div id="error" hidden></div>
+
+      <details id="transcript-panel">
+        <summary>Show transcript</summary>
+        <div id="transcript"></div>
+      </details>
+    </main>
+
+    <script type="module" src="/client.js"></script>
   </body>
 </html>
