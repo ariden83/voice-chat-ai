@@ -51,4 +51,22 @@ const server = app.listen(PORT, () => {
   }
 });
 
+const FORCE_CLOSE_MS = 2000;
+
+function shutdown(signal) {
+  console.log(`\n${signal} reçu, arrêt en cours...`);
+  const timer = setTimeout(() => {
+    console.log(`Force-close après ${FORCE_CLOSE_MS}ms.`);
+    process.exit(0);
+  }, FORCE_CLOSE_MS);
+  timer.unref();
+  server.close(() => {
+    console.log('Serveur fermé proprement.');
+    process.exit(0);
+  });
+}
+
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+
 export { server };
