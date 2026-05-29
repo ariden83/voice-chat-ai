@@ -25,6 +25,24 @@
       </details>
     </main>
 
+    <button id="keyPanelToggle" type="button" aria-expanded="false">Clé API ▴</button>
+    <div id="keyPanel" hidden>
+      <div class="row provider-row">
+        <label><input type="radio" name="provider" value="openai" checked> OpenAI Realtime</label>
+        <label><input type="radio" name="provider" value="anthropic"> Anthropic + Web Speech</label>
+      </div>
+      <div class="row">
+        <span class="muted" id="keyLabel">OpenAI key:</span>
+        <span id="keyStatus" class="mono">—</span>
+      </div>
+      <div class="row">
+        <input id="keyInput" type="password" placeholder="sk-..." autocomplete="off" spellcheck="false">
+        <button id="keySave" type="button">Save</button>
+        <button id="keyClear" type="button">Clear</button>
+      </div>
+      <p class="hint" id="keyHint">Stockée en <code>localStorage</code>. Envoyée au serveur local uniquement pour relayer l'appel à OpenAI (CORS).</p>
+    </div>
+
     <script type="module" src="/client.js"></script>
   </body>
 </html>

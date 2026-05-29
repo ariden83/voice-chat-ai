@@ -96,3 +96,96 @@ h1 { font-weight: 500; margin-bottom: 2rem; }
   font-size: 0.85rem;
   white-space: pre-wrap;
 }
+
+/* Floating API key panel */
+#keyPanelToggle {
+  position: fixed;
+  bottom: 12px;
+  right: 12px;
+  z-index: 10000;
+  padding: 6px 10px;
+  background: rgba(22, 27, 34, 0.95);
+  color: var(--fg);
+  border: 1px solid #30363d;
+  border-radius: 6px;
+  font: 0.8rem/1.2 system-ui, sans-serif;
+  cursor: pointer;
+}
+#keyPanelToggle:hover { border-color: #58a6ff; }
+
+#keyPanel {
+  position: fixed;
+  bottom: 50px;
+  right: 12px;
+  z-index: 9999;
+  width: min(320px, 90vw);
+  background: rgba(22, 27, 34, 0.97);
+  color: var(--fg);
+  padding: 10px 12px;
+  border: 1px solid #30363d;
+  border-radius: 6px;
+  font: 0.85rem/1.4 system-ui, sans-serif;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+#keyPanel[hidden] { display: none; }
+
+#keyPanel .row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+#keyPanel .muted { color: var(--muted); }
+#keyPanel .mono { font-family: monospace; font-size: 0.8rem; }
+
+#keyInput {
+  flex: 1;
+  padding: 5px 8px;
+  background: #0d1117;
+  color: var(--fg);
+  border: 1px solid #30363d;
+  border-radius: 4px;
+  font-family: monospace;
+  font-size: 0.8rem;
+}
+#keyInput:focus { outline: none; border-color: var(--speaking); }
+
+#keyPanel button {
+  padding: 5px 10px;
+  background: #21262d;
+  color: var(--fg);
+  border: 1px solid #30363d;
+  border-radius: 4px;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+#keyPanel button:hover { background: #30363d; }
+
+#keyPanel .hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+#keyPanel .hint code {
+  background: #0d1117;
+  padding: 1px 4px;
+  border-radius: 3px;
+}
+
+#keyStatus.ok    { color: var(--listening); }
+#keyStatus.miss  { color: var(--error); }
+#keyStatus.busy  { color: var(--connecting); }
+
+#keyPanel .provider-row {
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 0.8rem;
+}
+#keyPanel .provider-row label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+#keyPanel .provider-row input[type="radio"] { margin: 0; }

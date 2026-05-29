@@ -1,48 +1,56 @@
 import 'dotenv/config';
 import express from 'express';
-import { readFileSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createSessionHandler } from './lib/session-handler.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const PORT = parseInt(process.env.PORT || '3000', 10);
-const VOICE = process.env.VOICE || 'alloy';
 const OPEN_BROWSER = process.env.OPEN_BROWSER === 'true';
-const API_KEY = process.env.OPENAI_API_KEY;
-
-if (!API_KEY) {
-  console.error('Erreur: OPENAI_API_KEY manquante dans .env');
-  process.exit(1);
-}
-
-const DEFAULT_INSTRUCTIONS =
-  'Tu es un assistant vocal francophone. Réponds de manière concise et naturelle, ' +
-  'comme dans une vraie conversation orale. Évite les listes à puces et les structures trop formelles.';
-
-function loadInstructions() {
-  const file = process.env.SYSTEM_PROMPT_FILE;
-  if (file && existsSync(file)) {
-    return readFileSync(file, 'utf8').trim();
-  }
-  return DEFAULT_INSTRUCTIONS;
-}
 
 const app = express();
 
+app.use((req, res, next) => {
+  const start = Date.now();
+  res.on('finish', () => {
+    const ms = Date.now() - start;
+    const ts = new Date().toISOString().slice(11, 23);
+    console.log(`${ts} ${req.method} ${req.originalUrl} → ${res.statusCode} (${ms}ms)`);
+  });
+  next();
+});
+
+app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
-app.get('/session', createSessionHandler({
-  apiKey: API_KEY,
-  voice: VOICE,
-  instructions: loadInstructions(),
-}));
+app.post('/session', async (req, res) => {
+  const apiKey = req.get('X-OpenAI-Key');
+  if (!apiKey) {
+    return res.status(400).json({ error: 'Missing X-OpenAI-Key header' });
+  }
+  try {
+    const r = await fetch('https://api.openai.com/v1/realtime/client_secrets', {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${apiKey}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(req.body || {}),
+    });
+    const text = await r.text();
+    res
+      .status(r.status)
+      .type(r.headers.get('content-type') || 'application/json')
+      .send(text);
+  } catch (err) {
+    res.status(502).json({ error: `OpenAI request failed: ${err.message}` });
+  }
+});
 
 const server = app.listen(PORT, () => {
   const url = `http://localhost:${PORT}`;
   console.log(`Oral lancé sur ${url}`);
-  console.log(`Voix : ${VOICE}`);
+  console.log('Configure ta clé OpenAI dans le panneau bas-droit du navigateur.');
   console.log('Ctrl-C pour arrêter.');
   if (OPEN_BROWSER) {
     import('node:child_process').then(({ spawn }) => {

@@ -9,7 +9,6 @@ install:
 	npm install
 
 run:
-	@test -f .env || (echo "Erreur: copiez .env.example vers .env et configurez OPENAI_API_KEY" && exit 1)
 	node server.js
 
 clean:
