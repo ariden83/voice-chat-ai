@@ -31,11 +31,11 @@
         <label><input type="radio" name="provider" value="openai" checked> OpenAI Realtime</label>
         <label><input type="radio" name="provider" value="anthropic"> Anthropic + Web Speech</label>
       </div>
-      <div class="row">
+      <div class="row" id="keyStatusRow">
         <span class="muted" id="keyLabel">OpenAI key:</span>
         <span id="keyStatus" class="mono">—</span>
       </div>
-      <div class="row">
+      <div class="row" id="keyInputRow">
         <input id="keyInput" type="password" placeholder="sk-..." autocomplete="off" spellcheck="false">
         <button id="keySave" type="button">Save</button>
         <button id="keyClear" type="button">Clear</button>

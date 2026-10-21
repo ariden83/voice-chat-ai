@@ -2,11 +2,20 @@ import 'dotenv/config';
 import express from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { WebSocketServer } from 'ws';
+import { createClaudeSession } from './lib/claudeSession.js';
+import { createConnectionHandler } from './lib/connectionHandler.js';
+import { createIntentInterpreter } from './lib/intentInterpreter.js';
+import * as registry from './lib/projectRegistry.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const PORT = parseInt(process.env.PORT || '3000', 10);
 const OPEN_BROWSER = process.env.OPEN_BROWSER === 'true';
+const PROJECTS_ROOTS = (process.env.PROJECTS_ROOTS
+  ? process.env.PROJECTS_ROOTS.split(',')
+  : registry.DEFAULT_ROOTS);
+const MANIFEST_PATH = path.join(__dirname, 'projects.json');
 
 const app = express();
 
@@ -57,6 +66,28 @@ const server = app.listen(PORT, () => {
       spawn('xdg-open', [url], { detached: true, stdio: 'ignore' }).unref();
     });
   }
+});
+
+// Interprète d'intention (fallback LLM pour les commandes vocales mal transcrites).
+// Activé uniquement si une clé est fournie ; sinon on reste sur la regex seule.
+const interpret = process.env.ANTHROPIC_API_KEY ? createIntentInterpreter() : undefined;
+if (!interpret) {
+  console.log('ANTHROPIC_API_KEY absente : interprétation LLM des commandes vocales désactivée (regex seule).');
+}
+
+const wss = new WebSocketServer({ server, path: '/ws' });
+wss.on('connection', (ws) => {
+  const session = createClaudeSession();
+  const handler = createConnectionHandler({
+    session,
+    registry,
+    manifestPath: MANIFEST_PATH,
+    projectsRoots: PROJECTS_ROOTS,
+    interpret,
+    send: (obj) => { if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(obj)); },
+  });
+  ws.on('message', (data) => handler.onMessage(data.toString()));
+  ws.on('close', () => handler.onClose());
 });
 
 const FORCE_CLOSE_MS = 2000;

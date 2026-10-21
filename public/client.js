@@ -16,21 +16,22 @@ const PROVIDER_KEY = 'oralProvider';
 const PROVIDERS = {
   openai: {
     storageKey: 'oralOpenaiKey',
+    needsKey: true,
     label: 'OpenAI key:',
     placeholder: 'sk-...',
     hint: 'Stockée en <code>localStorage</code>. Envoyée au serveur local uniquement pour relayer l\'appel à OpenAI (CORS).',
   },
   anthropic: {
     storageKey: 'oralAnthropicKey',
+    needsKey: false,
     label: 'Anthropic key:',
     placeholder: 'sk-ant-...',
-    hint: 'Stockée en <code>localStorage</code>. Appel direct au navigateur (header <code>anthropic-dangerous-direct-browser-access</code>). Pas de serveur impliqué.',
+    hint: 'Mode assistant de codage : <strong>aucune clé requise ici</strong>. Le serveur pilote Claude Code via l\'authentification de ta CLI <code>claude</code>.',
   },
 };
 
 const MODEL_OPENAI = 'gpt-realtime';
 const VOICE = 'alloy';
-const MODEL_ANTHROPIC = 'claude-haiku-4-5-20251001';
 const INSTRUCTIONS =
   'Tu es un assistant vocal francophone. Réponds de manière concise et naturelle, ' +
   'comme dans une vraie conversation orale. Évite les listes à puces et les structures trop formelles. ' +
@@ -54,6 +55,8 @@ const els = {
   keyStatus: document.getElementById('keyStatus'),
   keyLabel: document.getElementById('keyLabel'),
   keyHint: document.getElementById('keyHint'),
+  keyStatusRow: document.getElementById('keyStatusRow'),
+  keyInputRow: document.getElementById('keyInputRow'),
   providerRadios: document.querySelectorAll('input[name="provider"]'),
 };
 
@@ -99,6 +102,9 @@ function setProvider(name) {
   els.keyLabel.textContent = cfg.label;
   els.keyInput.placeholder = cfg.placeholder;
   els.keyHint.innerHTML = cfg.hint;
+  // Les providers sans clé (assistant de codage) n'affichent pas le champ.
+  els.keyStatusRow.hidden = !cfg.needsKey;
+  els.keyInputRow.hidden = !cfg.needsKey;
   renderKeyStatus();
 }
 
@@ -293,7 +299,6 @@ function onOpenAIDataChannelMessage(event) {
 
 let recognition = null;
 let aiSpeaking = false;
-let anthropicHistory = [];
 
 function pickFrenchVoice() {
   const voices = window.speechSynthesis.getVoices();
@@ -324,85 +329,90 @@ function speakText(text) {
   });
 }
 
-async function callClaude(apiKey, history) {
-  const r = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      'x-api-key': apiKey,
-      'anthropic-version': '2023-06-01',
-      'anthropic-dangerous-direct-browser-access': 'true',
-    },
-    body: JSON.stringify({
-      model: MODEL_ANTHROPIC,
-      max_tokens: 512,
-      system: INSTRUCTIONS,
-      messages: history,
-    }),
+let ws = null;
+let awaitingPermission = false;
+const sayQueue = [];
+
+function connectWs() {
+  return new Promise((resolve, reject) => {
+    ws = new WebSocket(`ws://${location.host}/ws`);
+    ws.onopen = () => resolve();
+    ws.onerror = () => reject(new Error('WebSocket indisponible'));
+    ws.onmessage = (ev) => handleServerMessage(JSON.parse(ev.data));
+    ws.onclose = () => { ws = null; };
   });
-  if (!r.ok) {
-    const text = await r.text().catch(() => '');
-    throw new Error(`Claude HTTP ${r.status}: ${text || r.statusText}`);
-  }
-  const data = await r.json();
-  const reply = (data.content || []).find(b => b.type === 'text');
-  if (!reply || !reply.text) {
-    throw new Error('Pas de réponse texte de Claude');
-  }
-  return reply.text;
 }
 
-async function startAnthropic(apiKey) {
+function handleServerMessage(msg) {
+  if (msg.type === 'say' || msg.type === 'permission_request') {
+    const text = msg.text || msg.summary;
+    if (msg.type === 'permission_request') awaitingPermission = true;
+    appendTranscript('AI: ' + text);
+    enqueueSay(text);
+  } else if (msg.type === 'state') {
+    if (currentState !== STATES.IDLE) {
+      setState(msg.value === 'working' ? STATES.SPEAKING : STATES.LISTENING);
+    }
+  }
+}
+
+// File TTS : lit les messages dans l'ordre, met la reco en pause pendant la
+// synthèse (évite que le micro recapture la voix de l'IA), puis la relance.
+async function enqueueSay(text) {
+  sayQueue.push(text);
+  if (aiSpeaking) return; // un player tourne déjà
+  aiSpeaking = true;
+  try { if (recognition) recognition.abort(); } catch {}
+  while (sayQueue.length) {
+    setState(STATES.SPEAKING);
+    await speakText(sayQueue.shift());
+  }
+  aiSpeaking = false;
+  if (currentState !== STATES.IDLE) {
+    setState(STATES.LISTENING);
+    try { if (recognition) recognition.start(); } catch {}
+  }
+}
+
+
+async function startAnthropic() {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) {
-    throw new Error('Web Speech API non disponible. Utilise Chrome / Edge.');
-  }
-  if (!window.speechSynthesis) {
-    throw new Error('speechSynthesis non disponible.');
-  }
+  if (!SR) throw new Error('Web Speech API non disponible. Utilise Chrome / Edge.');
+  if (!window.speechSynthesis) throw new Error('speechSynthesis non disponible.');
 
-  // Prime micro permission early (sinon SpeechRecognition se lance sans demander explicitement)
   setState(STATES.CONNECTING);
+  await connectWs();
   micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-  // On garde le MediaStream actif (sinon Chrome retire l'autorisation pour SpeechRecognition)
-
-  anthropicHistory = [];
 
   recognition = new SR();
   recognition.lang = 'fr-FR';
   recognition.continuous = true;
   recognition.interimResults = false;
 
-  recognition.onresult = async (event) => {
+  recognition.onresult = (event) => {
     if (aiSpeaking) return;
     const last = event.results[event.results.length - 1];
     if (!last.isFinal) return;
     const text = (last[0].transcript || '').trim();
     if (!text) return;
 
-    aiSpeaking = true;
-    // Abort la reco immédiatement : flush son buffer interne pour qu'elle
-    // ne ré-émette pas un onresult contenant la voix TTS captée par le micro.
-    try { recognition.abort(); } catch {}
-
     appendTranscript('YOU: ' + text);
-    anthropicHistory.push({ role: 'user', content: text });
-    setState(STATES.SPEAKING);
-
-    try {
-      const reply = await callClaude(apiKey, anthropicHistory);
-      anthropicHistory.push({ role: 'assistant', content: reply });
-      appendTranscript('AI: ' + reply);
-      await speakText(reply);
-    } catch (err) {
-      showError(err.message);
-    } finally {
-      aiSpeaking = false;
-      if (currentState !== STATES.IDLE) {
-        setState(STATES.LISTENING);
-        // Repart sur une session de reco fraîche, sans rien de bufferisé.
-        try { recognition.start(); } catch {}
+    if (awaitingPermission) {
+      // Oui / non explicites uniquement. Une réponse ambiguë ne décide rien :
+      // on re-demande, et on reste en attente de permission.
+      const yes = /\b(oui|ok|vas[- ]?y|autorise|d'accord|valide|c'est bon)\b/i.test(text);
+      const no = /\b(non|annule|refuse|surtout pas|laisse tomber|pas la peine)\b/i.test(text);
+      if (yes && !no) {
+        awaitingPermission = false;
+        ws.send(JSON.stringify({ type: 'permission_reply', allow: true }));
+      } else if (no && !yes) {
+        awaitingPermission = false;
+        ws.send(JSON.stringify({ type: 'permission_reply', allow: false }));
+      } else {
+        enqueueSay("Je n'ai pas compris, j'autorise ou pas ?");
       }
+    } else {
+      ws.send(JSON.stringify({ type: 'utterance', text }));
     }
   };
 
@@ -412,8 +422,6 @@ async function startAnthropic(apiKey) {
   };
 
   recognition.onend = () => {
-    // Restart seulement si on n'est pas en train de gérer une réponse IA
-    // (sinon le finally du onresult s'en charge proprement).
     if (currentState !== STATES.IDLE && !aiSpeaking) {
       try { recognition.start(); } catch {}
     }
@@ -421,6 +429,7 @@ async function startAnthropic(apiKey) {
 
   recognition.start();
   setState(STATES.LISTENING);
+  enqueueSay('Assistant de codage prêt. Dis-moi dans quel repo aller, ou demande-moi les repos disponibles.');
 }
 
 function stopAnthropic() {
@@ -434,6 +443,9 @@ function stopAnthropic() {
     micStream = null;
   }
   aiSpeaking = false;
+  if (ws) { try { ws.close(); } catch {} ws = null; }
+  sayQueue.length = 0;
+  awaitingPermission = false;
   setState(STATES.IDLE);
 }
 
@@ -444,15 +456,16 @@ function stopAnthropic() {
 
 async function startConversation() {
   clearError();
+  const provider = getProvider();
+  if (provider === 'anthropic') return startAnthropic();
+  // OpenAI : clé toujours requise
   const apiKey = getStoredKey();
   if (!apiKey) {
     openKeyPanel();
     els.keyInput.focus();
     throw new Error('Aucune clé configurée pour ce provider. Renseigne-la dans le panneau.');
   }
-  const provider = getProvider();
   if (provider === 'openai') return startOpenAI(apiKey);
-  if (provider === 'anthropic') return startAnthropic(apiKey);
   throw new Error('Provider inconnu : ' + provider);
 }
 
@@ -476,6 +489,6 @@ els.toggle.addEventListener('click', () => {
 window.addEventListener('beforeunload', stopConversation);
 
 setProvider(getProvider());
-if (!getStoredKey()) openKeyPanel();
+if (PROVIDERS[getProvider()].needsKey && !getStoredKey()) openKeyPanel();
 
 window.__oral = { setState, showError, clearError, appendTranscript, STATES, getProvider };
